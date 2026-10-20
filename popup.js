@@ -3,7 +3,7 @@
 // Responsibilities:
 //   • Restore saved UID on popup open
 //   • Handle Connect / Sign Out button (single button, transforms)
-//   • Display login status and keep-alive feedback
+//   • Display login status, keep-alive feedback, and session timer
 // ============================================================
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -22,12 +22,19 @@ document.addEventListener("DOMContentLoaded", () => {
   const actionLabel = actionBtn.querySelector("span");
   const output      = document.getElementById("output");
   const keepAliveEl = document.getElementById("keepAliveStatus");
+  const timerEl     = document.getElementById("sessionTimer");
+  const timerTimeEl = document.getElementById("timerTime");
 
   // ---------------------------------------------------------------------------
-  // State: tracks whether we're currently signed in
+  // Constants & state
   // ---------------------------------------------------------------------------
+  const SESSION_DURATION_MS = 60 * 60 * 1000; // 60 minutes
   let isConnected = false;
+  let timerInterval = null;
 
+  // ---------------------------------------------------------------------------
+  // UI state helpers
+  // ---------------------------------------------------------------------------
   function setConnectedUI(connected) {
     isConnected = connected;
     if (connected) {
@@ -40,31 +47,92 @@ document.addEventListener("DOMContentLoaded", () => {
       actionBtn.classList.remove("signout-mode");
       actionBtn.classList.add("primary");
       uidInput.disabled = false;
+      stopTimer();
     }
   }
 
   // ---------------------------------------------------------------------------
-  // On popup open: restore saved UID and connection state.
-  // If the keep-alive alarm is still running, the user is still connected —
-  // restore the "Sign Out" UI so it doesn't look like the extension crashed.
+  // Session countdown timer
   // ---------------------------------------------------------------------------
-  chrome.storage.local.get(["savedUID"], (data) => {
+  function startTimer(sessionStartedAt) {
+    stopTimer(); // never have more than one interval
+    timerEl.classList.add("visible");
+    let lastDisplayed = "";
+
+    timerInterval = setInterval(() => {
+      const remaining = (sessionStartedAt + SESSION_DURATION_MS) - Date.now();
+
+      if (remaining <= 0) {
+        timerTimeEl.textContent = "00:00";
+        stopTimer();
+        setConnectedUI(false);
+        output.innerText = "Session ended. Reconnect to continue.";
+        output.classList.remove("error");
+        keepAliveEl.textContent = "";
+        keepAliveEl.classList.remove("visible");
+        return;
+      }
+
+      const mins = Math.floor(remaining / 60000);
+      const secs = Math.floor((remaining % 60000) / 1000);
+      const display = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+
+      // Only touch the DOM when the displayed second changes
+      if (display !== lastDisplayed) {
+        timerTimeEl.textContent = display;
+        lastDisplayed = display;
+      }
+    }, 250);
+  }
+
+  function stopTimer() {
+    if (timerInterval !== null) {
+      clearInterval(timerInterval);
+      timerInterval = null;
+    }
+    timerEl.classList.remove("visible");
+  }
+
+  // ---------------------------------------------------------------------------
+  // On popup open: restore saved UID and connection state.
+  // ---------------------------------------------------------------------------
+  chrome.storage.local.get(["savedUID", "sessionStartedAt"], (data) => {
+    // Always prefill the UID field
     if (data.savedUID) {
       uidInput.value = data.savedUID;
+    }
 
-      // Check if the keep-alive alarm is active → user is still connected
-      chrome.alarms.get("keepPortalAlive", (alarm) => {
-        if (alarm) {
-          setConnectedUI(true);
-          output.innerText = "Connected";
-          output.classList.remove("error");
-          keepAliveEl.textContent = "Keep alive active";
-          keepAliveEl.classList.add("visible");
-        }
-      });
+    if (data.sessionStartedAt) {
+      const remaining = (data.sessionStartedAt + SESSION_DURATION_MS) - Date.now();
+
+      if (remaining > 0) {
+        // Session still active
+        setConnectedUI(true);
+        output.innerText = "Connected";
+        output.classList.remove("error");
+        keepAliveEl.textContent = "Keep alive active";
+        keepAliveEl.classList.add("visible");
+        startTimer(data.sessionStartedAt);
+      } else {
+        // Session expired — tell background to clean up
+        chrome.runtime.sendMessage({ action: "endSession", reason: "cap" });
+      }
     }
   });
 
+  // ---------------------------------------------------------------------------
+  // Listen for session-end signals from the background service worker.
+  // ---------------------------------------------------------------------------
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg.type === "sessionEnded") {
+      setConnectedUI(false);
+      stopTimer();
+      output.innerText = "Session ended. Reconnect to continue.";
+      output.classList.remove("error");
+      keepAliveEl.textContent = "";
+      keepAliveEl.classList.remove("visible");
+    }
+  });
 
   // ============================================================
   // Single button click — Connect or Sign Out based on state
@@ -83,6 +151,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function handleConnect() {
     keepAliveEl.textContent = "";
     keepAliveEl.classList.remove("visible");
+    stopTimer();
 
     const userId = uidInput.value.trim();
 
@@ -105,10 +174,11 @@ document.addEventListener("DOMContentLoaded", () => {
         output.innerText = result.message || "Connected successfully!";
         output.classList.remove("error");
         setConnectedUI(true);
-        if (result.keepAlive) {
-          keepAliveEl.textContent = "Keep alive initialised";
-        }
+        keepAliveEl.textContent = "Keep alive active";
         keepAliveEl.classList.add("visible");
+        if (result.sessionStartedAt) {
+          startTimer(result.sessionStartedAt);
+        }
       } else {
         output.innerText = (result && result.message) || "Login failed.";
         output.classList.add("error");
@@ -121,18 +191,12 @@ document.addEventListener("DOMContentLoaded", () => {
   // Sign Out flow
   // ---------------------------------------------------------------------------
   function handleSignOut() {
-    const userId = uidInput.value.trim();
-
-    if (userId === "") {
-      output.innerText = "Error: No UID to sign out";
-      return;
-    }
-
     output.innerText = "Signing out...";
+    stopTimer();
     keepAliveEl.textContent = "";
     keepAliveEl.classList.remove("visible");
 
-    chrome.runtime.sendMessage({ action: "logout", userId }, (result) => {
+    chrome.runtime.sendMessage({ action: "logout" }, (result) => {
       if (chrome.runtime.lastError) {
         output.innerText = "Extension error. Try reloading.";
         return;
