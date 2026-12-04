@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "SkipHostel-Wifi",
+  "name": "SkipHostelWifi",
   "version": "2.0.0",
   "description": "Automates WiFi login for Rajagiri(RSET) campus and hostels to avoid repeated manual authentication.",
   "permissions": [
