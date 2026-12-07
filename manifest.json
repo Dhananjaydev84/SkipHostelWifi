@@ -6,8 +6,7 @@
   "permissions": [
     "storage",
     "alarms",
-    "idle",
-    "tabs"
+    "idle"
   ],
   "host_permissions": [
     "http://192.168.0.66/*"
