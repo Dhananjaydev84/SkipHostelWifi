@@ -37,6 +37,14 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
 });
 
 // ── Message handlers ─────────────────────────────────────────
+function safeSendResponse(sendResponse, payload) {
+  try {
+    sendResponse(payload);
+  } catch (_) {
+    // Popup may have closed before the async response was sent.
+  }
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
   // --- Login: runs the network request in the service worker so it
@@ -56,7 +64,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           // Persist UID only after a successful login
           await chrome.storage.local.set({ savedUID: userId });
           await createKeepAliveAlarm();
-          sendResponse({ ok: true, message: result.message, keepAlive: true });
+          safeSendResponse(sendResponse, { ok: true, message: result.message, keepAlive: true });
         } else {
           // Failed login — actively kill the portal session so the
           // user loses internet (matches portal webpage behavior).
@@ -64,11 +72,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           await chrome.alarms.clear(PORTAL_ALARM);
           await chrome.storage.local.remove("savedUID");
           log("Login failed — session killed, keep-alive stopped.");
-          sendResponse(result || { ok: false, message: "Login failed." });
+          safeSendResponse(sendResponse, result || { ok: false, message: "Login failed." });
         }
       } catch (err) {
         log("ERROR: login failed:", err);
-        sendResponse({ ok: false, message: err.message || String(err) });
+        safeSendResponse(sendResponse, { ok: false, message: err.message || String(err) });
       }
     })();
     return true; // keep message channel open for async response
@@ -91,10 +99,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           await chrome.alarms.clear(PORTAL_ALARM);
           log("Signed out and cleared keep-alive alarm.");
         }
-        sendResponse(result || { ok: false, message: "Sign-out failed." });
+        safeSendResponse(sendResponse, result || { ok: false, message: "Sign-out failed." });
       } catch (err) {
         log("ERROR: logout failed:", err);
-        sendResponse({ ok: false, message: err.message || String(err) });
+        safeSendResponse(sendResponse, { ok: false, message: err.message || String(err) });
       }
     })();
     return true;
@@ -103,11 +111,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.action === "startKeepAlive") {
     createKeepAliveAlarm()
       .then(() => {
-        sendResponse({ started: true });
+        safeSendResponse(sendResponse, { started: true });
       })
       .catch((err) => {
         log("ERROR: Failed to create alarms:", err);
-        sendResponse({ started: false, error: err.message });
+        safeSendResponse(sendResponse, { started: false, error: err.message });
       });
     return true; // keep message channel open for async response
   }
@@ -116,7 +124,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     chrome.alarms.clear(PORTAL_ALARM)
       .then(() => {
         log("Portal keep-alive alarm cleared.");
-        sendResponse({ stopped: true });
+        safeSendResponse(sendResponse, { stopped: true });
       })
       .catch((err) => {
         log("ERROR: Failed to clear alarms:", err);
