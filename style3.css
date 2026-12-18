@@ -375,11 +375,11 @@ input::placeholder {
   text-align: center;
 }
 
-/* Centered credits group */
+/* Centered links group */
 .footer-credits {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 10px;
 }
 
 /* Footer links inherit text colour and remove underline by default */

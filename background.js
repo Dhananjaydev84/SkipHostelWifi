@@ -70,7 +70,6 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           // user loses internet (matches portal webpage behavior).
           await doLogout(userId);
           await chrome.alarms.clear(PORTAL_ALARM);
-          await chrome.storage.local.remove("savedUID");
           log("Login failed — session killed, keep-alive stopped.");
           safeSendResponse(sendResponse, result || { ok: false, message: "Login failed." });
         }
@@ -82,8 +81,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true; // keep message channel open for async response
   }
 
-  // --- Logout: signs out from the portal, clears saved UID,
-  //     and stops the keep-alive alarm.
+  // --- Logout: signs out from the portal and stops the keep-alive alarm.
+  //     Keep savedUID so the input stays populated on next popup open.
   if (msg.action === "logout") {
     const userId = msg.userId && msg.userId.trim();
     if (!userId) {
@@ -95,7 +94,6 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       try {
         const result = await doLogout(userId);
         if (result && result.ok) {
-          await chrome.storage.local.remove("savedUID");
           await chrome.alarms.clear(PORTAL_ALARM);
           log("Signed out and cleared keep-alive alarm.");
         }

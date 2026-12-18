@@ -65,6 +65,16 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
+  // Persist UID changes as the user types, and clear it if they empty the box
+  uidInput.addEventListener("input", () => {
+    const val = uidInput.value.trim();
+    if (val) {
+      chrome.storage.local.set({ savedUID: val });
+    } else {
+      chrome.storage.local.remove("savedUID");
+    }
+  });
+
 
   // ============================================================
   // Single button click — Connect or Sign Out based on state
